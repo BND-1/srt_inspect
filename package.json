@@ -1,0 +1,12 @@
+{
+  "name": "srt-validator-app",
+  "version": "1.0.0",
+  "description": "A web tool to validate and correct SRT subtitle files.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}

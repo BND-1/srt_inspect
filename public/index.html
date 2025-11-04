@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT 字幕工具箱</title>
+    <script src="https://cdn.jsdelivr.net/npm/diff@5.1.0/dist/diff.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #007bff;
+            --secondary-color: #6c757d;
+            --success-color: #28a745;
+            --danger-color: #dc3545;
+            --warning-color: #ffc107;
+            --light-color: #f8f9fa;
+            --dark-color: #343a40;
+            --error-bg: #ffeef0;
+            --error-text: #b31d28;
+            --warning-bg: #fff8e1;
+            --warning-text: #e65100;
+            --highlight-bg: #dbeafe;
+            --diff-add-bg: #e6ffed;
+            --diff-remove-bg: #ffeef0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            line-height: 1.6; background-color: var(--light-color); color: var(--dark-color); margin: 0; padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px; margin: auto; background: #fff; padding: 25px;
+            border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        h1 { text-align: center; color: var(--primary-color); margin-top:0; }
+        h2 { border-bottom: 2px solid #dee2e6; padding-bottom: 10px; margin-top: 20px; font-size: 1.5rem; text-align: left;}
+
+        .tabs { border-bottom: 2px solid #dee2e6; margin-bottom: 20px; }
+        .tab-btn {
+            padding: 10px 20px; cursor: pointer; border: none; background-color: transparent;
+            font-size: 18px; border-bottom: 3px solid transparent; margin-bottom: -2px; color: var(--secondary-color);
+        }
+        .tab-btn.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
+        .tab-panel { display: none; }
+        .tab-panel.active { display: block; }
+        
+        textarea, .display-box {
+            width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px;
+            font-family: 'Consolas', 'Monaco', 'monospace'; font-size: 14px; line-height: 1.5; box-sizing: border-box;
+        }
+        textarea { resize: vertical; }
+        .display-box { overflow-y: auto; background-color: #fdfdfd; white-space: pre-wrap; word-wrap: break-word; }
+        
+        /* --- BATCH EDITOR STYLES --- */
+        .main-layout { display: flex; gap: 25px; margin-top: 20px; }
+        .left-panel { flex: 0 0 350px; display: flex; flex-direction: column; }
+        .right-panel { flex: 1; display: none; }
+        .upload-section {
+            text-align: center; padding: 20px; border: 2px dashed #ccc;
+            border-radius: 8px; background-color: #fdfdfd; margin-bottom: 20px;
+        }
+        .file-upload-label {
+            display: inline-block; padding: 10px 20px; border: none; border-radius: 4px; color: #fff;
+            cursor: pointer; font-size: 16px; transition: background-color 0.2s;
+        }
+        .upload-section .file-upload-label { background-color: var(--primary-color); }
+        .upload-section .file-upload-label:hover { background-color: #0056b3; }
+        input[type="file"] { display: none; }
+        .paste-section { margin-bottom: 20px; }
+        .paste-section h3 { font-size: 1rem; color: var(--secondary-color); text-align: center; margin: 0 0 10px 0; font-weight: normal; }
+        #paste-textarea { height: 150px; margin-bottom: 10px; }
+        #validate-paste-btn {
+            width: 100%; padding: 8px; background-color: var(--secondary-color);
+            color: white; border: none; border-radius: 4px; cursor: pointer; transition: background-color 0.2s;
+        }
+        #validate-paste-btn:hover { background-color: #5a6268; }
+        .file-summary-list { list-style: none; padding: 0; flex-grow: 1; height: 300px; overflow-y: auto; border: 1px solid #ddd; border-radius: 4px; }
+        .summary-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 12px 15px; border-bottom: 1px solid #eee; cursor: pointer; transition: background-color 0.2s; word-break: break-all;
+        }
+        .summary-item:hover { background-color: #f0f8ff; }
+        .summary-item.active { background-color: var(--primary-color); color: white; font-weight: bold; }
+        .summary-item.active .status-badge { background-color: white; color: var(--dark-color); }
+        .filename-text { flex-grow: 1; margin-right: 10px; }
+        .status-badge {
+            flex-shrink: 0; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold;
+            min-width: 80px; text-align: center;
+        }
+        .status-ok { background-color: var(--success-color); color: white; }
+        .status-warning { background-color: var(--warning-color); color: var(--dark-color); }
+        .status-error { background-color: var(--danger-color); color: white; }
+        #detail-filename { font-size: 1.25rem; word-break: break-all; text-align: left; }
+        .detail-editor-layout { display: flex; gap: 20px; }
+        .editor-pane, .validation-pane { flex: 1; }
+        .pane-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+        .pane-header h3 { margin: 0; color: #555; font-size: 1rem; }
+        .error-nav-controls { display: flex; align-items: center; gap: 10px; visibility: hidden; }
+        .error-nav-controls button { padding: 2px 8px; border: 1px solid #ccc; background-color: #fff; border-radius: 4px; cursor: pointer; }
+        #editor-textarea { height: 500px; background-image: linear-gradient(transparent, transparent); background-repeat: no-repeat; background-size: 100% 1.5em; background-position: 0 0; transition: background-position 0.2s ease-in-out; }
+        #result-display-detail { height: 500px; }
+        .editor-controls { margin-top: 15px; display: flex; justify-content: flex-end; gap: 10px;}
+        .editor-controls button { padding: 8px 15px; border-radius: 4px; border: none; color: white; font-size: 14px; cursor: pointer; }
+        #revalidate-btn { background-color: var(--warning-color); color: var(--dark-color); }
+        #save-btn { background-color: var(--success-color); }
+        .srt-block { padding: 5px; margin-bottom: 5px; border-radius: 3px; }
+        .error-block { background-color: var(--error-bg); }
+        .warning-block { background-color: var(--warning-bg); }
+        .error-line, .warning-line { font-weight: bold; }
+        .error-line { color: var(--error-text); }
+        .warning-line { color: var(--warning-text); }
+        .error-line[data-line-number], .warning-line[data-line-number] { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; }
+
+        /* --- BATCH COMPARER STYLES --- */
+        .comparer-layout { display: flex; gap: 25px; }
+        .compare-upload-zone { flex: 1; border: 2px dashed #ccc; border-radius: 8px; padding: 20px; background-color: #fdfdfd; }
+        .compare-upload-zone h3 { margin-top: 0; text-align: center; color: var(--secondary-color); }
+        .compare-upload-zone .file-upload-label { display: block; text-align: center; background-color: var(--secondary-color); }
+        .compare-upload-zone .file-upload-label:hover { background-color: #5a6268; }
+        .uploaded-file-list { list-style: none; padding: 0; margin-top: 15px; max-height: 150px; overflow-y: auto; font-size: 14px; }
+        .uploaded-file-list li { padding: 5px; border-bottom: 1px solid #eee; }
+        .comparer-main-controls { text-align: center; margin: 20px 0; }
+        #compare-btn { background-color: var(--primary-color); padding: 10px 25px; color: white; font-size: 16px; border: none; border-radius: 4px; cursor: pointer; }
+        #compare-btn:disabled { background-color: #ccc; cursor: not-allowed; }
+        #diff-detail-view { height: 500px; }
+        .diff-line { display: block; white-space: pre; }
+        .diff-added { background-color: var(--diff-add-bg); }
+        .diff-removed { background-color: var(--diff-remove-bg); text-decoration: line-through; }
+        .diff-added::before { content: '+ '; color: var(--success-color); }
+        .diff-removed::before { content: '- '; color: var(--danger-color); }
+        .diff-common::before { content: '  '; opacity: 0.5; }
+        .status-diff { background-color: #e0e7ff; color: #3730a3; }
+        .status-source-only { background-color: var(--diff-remove-bg); color: var(--error-text); }
+        .status-modified-only { background-color: var(--diff-add-bg); color: #15803d; }
+        
+        @media (max-width: 1200px) {
+            .main-layout, .detail-editor-layout, .comparer-layout { flex-direction: column; }
+            .left-panel { flex-basis: auto; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>SRT 字幕工具箱</h1>
+        
+        <nav class="tabs">
+            <button class="tab-btn active" data-tab="editor">批量校验与编辑</button>
+            <button class="tab-btn" data-tab="comparer">批量文件对比</button>
+        </nav>
+
+        <!-- Tab 1: Batch Editor Panel -->
+        <div id="editor-panel" class="tab-panel active">
+            <!-- Content remains the same as previous version -->
+            <div class="main-layout">
+                <div class="left-panel">
+                    <h2>文件列表</h2>
+                    <div class="upload-section">
+                        <label for="file-upload" class="file-upload-label">选择或拖拽 .srt 文件</label>
+                        <input type="file" id="file-upload" accept=".srt" multiple>
+                    </div>
+                    <div class="paste-section">
+                        <h3>或者直接粘贴内容</h3>
+                        <textarea id="paste-textarea" placeholder="在此粘贴 SRT 内容..."></textarea>
+                        <button id="validate-paste-btn">校验粘贴内容</button>
+                    </div>
+                    <ul id="file-summary-list" class="file-summary-list">
+                        <li id="initial-list-item" style="text-align:center; color: #888; padding: 20px;">请上传或粘贴内容...</li>
+                    </ul>
+                </div>
+                <div class="right-panel" id="right-panel">
+                    <h2 id="detail-filename"></h2>
+                    <div class="detail-editor-layout">
+                        <div class="editor-pane">
+                            <div class="pane-header">
+                                <h3>编辑区</h3>
+                                <div class="error-nav-controls" id="error-nav">
+                                    <button id="prev-error-btn" title="上一个问题">&lt;</button>
+                                    <span id="error-nav-status"></span>
+                                    <button id="next-error-btn" title="下一个问题">&gt;</button>
+                                </div>
+                            </div>
+                            <textarea id="editor-textarea"></textarea>
+                        </div>
+                        <div class="validation-pane">
+                            <div class="pane-header"><h3>校验结果 (点击问题可跳转)</h3></div>
+                            <div id="result-display-detail" class="display-box"></div> 
+                        </div>
+                    </div>
+                    <div class="editor-controls">
+                        <button id="revalidate-btn">重新校验</button>
+                        <button id="save-btn">下载文件</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab 2: Batch Comparer Panel -->
+        <div id="comparer-panel" class="tab-panel">
+            <div class="comparer-layout">
+                <div class="compare-upload-zone">
+                    <h3>1. 上传源文件 (原始版本)</h3>
+                    <label for="source-files-upload" class="file-upload-label">选择源文件</label>
+                    <input type="file" id="source-files-upload" accept=".srt" multiple>
+                    <ul id="source-file-list" class="uploaded-file-list"></ul>
+                </div>
+                <div class="compare-upload-zone">
+                    <h3>2. 上传修改后文件</h3>
+                    <label for="modified-files-upload" class="file-upload-label">选择修改后文件</label>
+                    <input type="file" id="modified-files-upload" accept=".srt" multiple>
+                    <ul id="modified-file-list" class="uploaded-file-list"></ul>
+                </div>
+            </div>
+            <div class="comparer-main-controls">
+                <button id="compare-btn" disabled>开始对比</button>
+            </div>
+            <div class="main-layout" id="diff-results-container" style="display:none;">
+                <div class="left-panel">
+                     <h2>对比结果摘要</h2>
+                     <ul id="diff-summary-list" class="file-summary-list"></ul>
+                </div>
+                <div class="right-panel" id="diff-right-panel">
+                    <h2 id="diff-detail-filename"></h2>
+                    <div id="diff-detail-view" class="display-box"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- TABS LOGIC ---
+        // (omitted for brevity, it's the same as before)
+        const tabButtons = document.querySelectorAll('.tab-btn');
+        const tabPanels = document.querySelectorAll('.tab-panel');
+        tabButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                tabButtons.forEach(btn => btn.classList.remove('active'));
+                button.classList.add('active');
+                tabPanels.forEach(panel => panel.classList.remove('active'));
+                document.getElementById(button.dataset.tab + '-panel').classList.add('active');
+            });
+        });
+
+
+        // --- SHARED HELPER FUNCTION ---
+        function readFileAsText(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = event => resolve(event.target.result);
+                reader.onerror = error => reject(error);
+                reader.readAsText(file, 'UTF-8');
+            });
+        }
+        function escapeHtml(str) {
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+
+
+        // --- BATCH EDITOR LOGIC ---
+        // (omitted for brevity, it's the same as before)
+        {
+            const fileUpload = document.getElementById('file-upload');
+            const fileSummaryList = document.getElementById('file-summary-list');
+            const initialListItem = document.getElementById('initial-list-item');
+            const rightPanel = document.getElementById('right-panel');
+            const detailFilename = document.getElementById('detail-filename');
+            const editorTextarea = document.getElementById('editor-textarea');
+            const resultDisplayDetail = document.getElementById('result-display-detail');
+            const revalidateBtn = document.getElementById('revalidate-btn');
+            const saveBtn = document.getElementById('save-btn');
+            const errorNav = document.getElementById('error-nav');
+            const prevErrorBtn = document.getElementById('prev-error-btn');
+            const nextErrorBtn = document.getElementById('next-error-btn');
+            const errorNavStatus = document.getElementById('error-nav-status');
+            const pasteTextarea = document.getElementById('paste-textarea');
+            const validatePasteBtn = document.getElementById('validate-paste-btn');
+
+            let fileDataStore = {};
+            let currentEditingFile = null;
+            let sortedIssues = [];
+            let currentIssueIndex = -1;
+            let pasteCounter = 1;
+
+            fileUpload.addEventListener('change', handleBatchUpload);
+            validatePasteBtn.addEventListener('click', handlePaste);
+            revalidateBtn.addEventListener('click', handleRevalidate);
+            saveBtn.addEventListener('click', handleSave);
+            prevErrorBtn.addEventListener('click', () => navigateToIssue(-1));
+            nextErrorBtn.addEventListener('click', () => navigateToIssue(1));
+            resultDisplayDetail.addEventListener('click', handleResultClick);
+
+            function resetEditorState() {
+                if(initialListItem) initialListItem.style.display = 'none';
+            }
+
+            async function handleBatchUpload(event) {
+                const files = event.target.files;
+                if (files.length === 0) return;
+                resetEditorState();
+                for (const file of files) {
+                    const content = await readFileAsText(file);
+                    processAndAddFile(file.name, content);
+                }
+            }
+
+            function handlePaste() {
+                const content = pasteTextarea.value;
+                if (!content.trim()) { alert('粘贴内容不能为空！'); return; }
+                resetEditorState();
+                const filename = `Pasted_Content_${pasteCounter++}.srt`;
+                processAndAddFile(filename, content);
+                pasteTextarea.value = '';
+            }
+            
+            function processAndAddFile(filename, content) {
+                const existingItem = fileSummaryList.querySelector(`[data-filename="${filename}"]`);
+                if (existingItem) existingItem.remove();
+                
+                const result = validateSrtContent(content);
+                fileDataStore[filename] = { rawContent: content, validationResult: result };
+                displaySummary(filename, result);
+                showDetailView(filename);
+            }
+
+            function displaySummary(filename, result) {
+                const li = document.createElement('li');
+                li.className = 'summary-item';
+                li.dataset.filename = filename;
+                const { statusClass, statusText } = getStatusInfo(result);
+                li.innerHTML = `<span class="filename-text" title="${filename}">${filename}</span><span class="status-badge ${statusClass}">${statusText}</span>`;
+                li.addEventListener('click', () => showDetailView(filename));
+                fileSummaryList.appendChild(li);
+            }
+
+            function showDetailView(filename) {
+                currentEditingFile = filename;
+                const fileData = fileDataStore[filename];
+                document.querySelectorAll('#file-summary-list .summary-item').forEach(item => item.classList.toggle('active', item.dataset.filename === filename));
+                detailFilename.textContent = `正在编辑: ${filename}`;
+                editorTextarea.value = fileData.rawContent;
+                updateValidationDisplay(fileData.validationResult);
+                rightPanel.style.display = 'block';
+            }
+            
+            function handleRevalidate() {
+                if (!currentEditingFile) return;
+                const currentContent = editorTextarea.value;
+                const newResult = validateSrtContent(currentContent);
+                fileDataStore[currentEditingFile].rawContent = currentContent;
+                fileDataStore[currentEditingFile].validationResult = newResult;
+                updateValidationDisplay(newResult);
+                const summaryItem = fileSummaryList.querySelector(`[data-filename="${currentEditingFile}"]`);
+                if (summaryItem) {
+                    const badge = summaryItem.querySelector('.status-badge');
+                    const { statusClass, statusText } = getStatusInfo(newResult);
+                    badge.className = `status-badge ${statusClass}`;
+                    badge.textContent = statusText;
+                }
+            }
+            
+            function handleSave() {
+                if (!currentEditingFile) return;
+                const contentToSave = editorTextarea.value;
+                const blob = new Blob([contentToSave], { type: 'text/plain;charset=utf-8' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = currentEditingFile;
+                link.click();
+                URL.revokeObjectURL(link.href);
+                link.remove();
+            }
+
+            function updateValidationDisplay(result) {
+                resultDisplayDetail.innerHTML = result.html;
+                sortedIssues = result.issues;
+                currentIssueIndex = -1;
+                updateErrorNavUI();
+                highlightEditorLine(-1);
+            }
+
+            function updateErrorNavUI() {
+                if (sortedIssues.length > 0) {
+                    errorNav.style.visibility = 'visible';
+                    const currentDisplayIndex = currentIssueIndex < 0 ? 1 : currentIssueIndex + 1;
+                    errorNavStatus.textContent = `问题 ${currentDisplayIndex} / ${sortedIssues.length}`;
+                    prevErrorBtn.disabled = currentIssueIndex <= 0;
+                    nextErrorBtn.disabled = currentIssueIndex >= sortedIssues.length - 1;
+                } else {
+                    errorNav.style.visibility = 'hidden';
+                }
+            }
+
+            function navigateToIssue(direction) {
+                if (sortedIssues.length === 0) return;
+                if (currentIssueIndex < 0 && direction > 0) currentIssueIndex = 0;
+                else currentIssueIndex += direction;
+                currentIssueIndex = Math.max(0, Math.min(currentIssueIndex, sortedIssues.length - 1));
+                const issue = sortedIssues[currentIssueIndex];
+                if (issue) scrollToLine(issue.lineNumber);
+                updateErrorNavUI();
+            }
+
+            function handleResultClick(event) {
+                const target = event.target.closest('[data-line-number]');
+                if (target) {
+                    const lineNumber = parseInt(target.dataset.lineNumber, 10);
+                    currentIssueIndex = sortedIssues.findIndex(issue => issue.lineNumber === lineNumber);
+                    scrollToLine(lineNumber);
+                    updateErrorNavUI();
+                }
+            }
+            
+            function highlightEditorLine(lineNumber) {
+                const lineHeight = 1.5;
+                if (lineNumber < 1) {
+                    editorTextarea.style.backgroundImage = 'none';
+                } else {
+                    const yPos = (lineNumber - 1) * lineHeight;
+                    editorTextarea.style.backgroundImage = `linear-gradient(var(--highlight-bg), var(--highlight-bg))`;
+                    editorTextarea.style.backgroundPosition = `0 ${yPos}em`;
+                }
+            }
+            
+            function scrollToLine(lineNumber) {
+                highlightEditorLine(lineNumber);
+                const text = editorTextarea.value;
+                const lines = text.split('\n');
+                const targetLineIndex = lineNumber - 1;
+                if (targetLineIndex < 0 || targetLineIndex >= lines.length) return;
+                let charIndex = 0;
+                for (let i = 0; i < targetLineIndex; i++) charIndex += lines[i].length + 1;
+                const lineLength = lines[targetLineIndex].length;
+                editorTextarea.focus();
+                setTimeout(() => {
+                    editorTextarea.setSelectionRange(charIndex, charIndex + lineLength);
+                    const lineHeightPx = parseFloat(getComputedStyle(editorTextarea).lineHeight);
+                    editorTextarea.scrollTop = (targetLineIndex * lineHeightPx) - (editorTextarea.clientHeight / 2) + (lineHeightPx / 2);
+                }, 0);
+            }
+
+            function getStatusInfo(result) {
+                if (result.errorCount > 0) return { statusClass: 'status-error', statusText: `错误 (${result.errorCount})` };
+                if (result.warningCount > 0) return { statusClass: 'status-warning', statusText: `警告 (${result.warningCount})` };
+                return { statusClass: 'status-ok', statusText: '格式正确' };
+            }
+
+            function validateSrtContent(content) {
+                let validationResultHTML = '', errorCount = 0, warningCount = 0, issues = [];
+                let absoluteLineCounter = 1;
+                if (!content.trim()) return { html: '文件内容为空。', errorCount: 0, warningCount: 1, issues: [] };
+                const blocks = content.trim().split(/\r?\n\s*\r?\n/);
+                let expectedIndex = 1;
+                let lastEndTime = '00:00:00,000';
+                const timeRegex = /^(\d{2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,.]\d{3})$/;
+                blocks.forEach((blockText, index) => {
+                    if (!blockText.trim()) { absoluteLineCounter++; return; }
+                    const lines = blockText.split(/\r?\n/);
+                    const blockIssues = [];
+                    let hasError = false, hasWarning = false;
+                    let currentLine = 0;
+                    const indexLine = lines[currentLine] || '';
+                    if (!/^\d+$/.test(indexLine.trim())) blockIssues.push({ line: currentLine, type: 'error', message: '序号不是一个有效的数字。' });
+                    else if (parseInt(indexLine.trim(), 10) !== expectedIndex) blockIssues.push({ line: currentLine, type: 'warning', message: `序号不连续，期望是 ${expectedIndex}。` });
+                    currentLine++;
+                    const timeLine = (lines[currentLine] || '').trim();
+                    const timeMatch = timeLine.match(timeRegex);
+                    if (!timeMatch) blockIssues.push({ line: currentLine, type: 'error', message: '时间戳格式错误。' });
+                    else {
+                        const startTime = timeMatch[1].replace('.', ',');
+                        const endTime = timeMatch[2].replace('.', ',');
+                        if (timeLine.includes('.')) blockIssues.push({ line: currentLine, type: 'warning', message: '毫秒分隔符建议用逗号。' });
+                        if (startTime >= endTime) blockIssues.push({ line: currentLine, type: 'error', message: '开始时间必须早于结束时间。' });
+                        if (startTime < lastEndTime) blockIssues.push({ line: currentLine, type: 'warning', message: '时间戳与上一条重叠。' });
+                        lastEndTime = endTime;
+                    }
+                    currentLine++;
+                    if (currentLine >= lines.length || lines.slice(currentLine).join('').trim() === '') blockIssues.push({ line: currentLine, type: 'warning', message: '缺少字幕文本内容。' });
+                    hasError = blockIssues.some(i => i.type === 'error');
+                    hasWarning = blockIssues.some(i => i.type === 'warning');
+                    let blockHTML = '';
+                    const issueMap = new Map(blockIssues.map(i => [i.line, i]));
+                    for (let i = 0; i < lines.length; i++) {
+                        const issue = issueMap.get(i);
+                        const currentAbsoluteLine = absoluteLineCounter + i;
+                        if (issue) {
+                            issues.push({ ...issue, lineNumber: currentAbsoluteLine });
+                            const className = issue.type === 'error' ? 'error-line' : 'warning-line';
+                            blockHTML += `<span class="${className}" title="${issue.message}" data-line-number="${currentAbsoluteLine}">${lines[i]}</span>\n`;
+                        } else blockHTML += `${lines[i]}\n`;
+                    }
+                    let blockClass = 'srt-block';
+                    if(hasError) blockClass += ' error-block';
+                    else if(hasWarning) blockClass += ' warning-block';
+                    validationResultHTML += `<div class="${blockClass}">${blockHTML.trim()}</div>\n\n`;
+                    errorCount += blockIssues.filter(i => i.type === 'error').length;
+                    warningCount += blockIssues.filter(i => i.type === 'warning').length;
+                    expectedIndex++;
+                    absoluteLineCounter += lines.length + (index < blocks.length -1 ? 1 : 0);
+                });
+                return { html: validationResultHTML.trim(), errorCount, warningCount, issues };
+            }
+        }
+
+        // --- BATCH COMPARER LOGIC ---
+        {
+            const sourceFilesUpload = document.getElementById('source-files-upload');
+            const modifiedFilesUpload = document.getElementById('modified-files-upload');
+            const sourceFileList = document.getElementById('source-file-list');
+            const modifiedFileList = document.getElementById('modified-file-list');
+            const compareBtn = document.getElementById('compare-btn');
+            const diffResultsContainer = document.getElementById('diff-results-container');
+            const diffSummaryList = document.getElementById('diff-summary-list');
+            const diffRightPanel = document.getElementById('diff-right-panel');
+            const diffDetailFilename = document.getElementById('diff-detail-filename');
+            const diffDetailView = document.getElementById('diff-detail-view');
+
+            let sourceFilesMap = new Map();
+            let modifiedFilesMap = new Map();
+            let diffResults = [];
+
+            const handleFileUpload = async (event, targetMap, targetList) => {
+                const files = event.target.files;
+                targetMap.clear();
+                targetList.innerHTML = '';
+                if (files.length === 0) { checkCompareButtonState(); return; }
+
+                const readPromises = Array.from(files).map(async file => {
+                    const content = await readFileAsText(file);
+                    targetMap.set(file.name, content);
+                    const li = document.createElement('li');
+                    li.textContent = file.name;
+                    targetList.appendChild(li);
+                });
+                await Promise.all(readPromises);
+                checkCompareButtonState();
+            };
+
+            sourceFilesUpload.addEventListener('change', (e) => handleFileUpload(e, sourceFilesMap, sourceFileList));
+            modifiedFilesUpload.addEventListener('change', (e) => handleFileUpload(e, modifiedFilesMap, modifiedFileList));
+            
+            function checkCompareButtonState() {
+                compareBtn.disabled = sourceFilesMap.size === 0 || modifiedFilesMap.size === 0;
+            }
+
+            compareBtn.addEventListener('click', () => {
+                diffResults = [];
+                diffSummaryList.innerHTML = '';
+                diffResultsContainer.style.display = 'flex';
+                diffRightPanel.style.display = 'none';
+
+                const allFilenames = new Set([...sourceFilesMap.keys(), ...modifiedFilesMap.keys()]);
+
+                allFilenames.forEach(filename => {
+                    const sourceContent = sourceFilesMap.get(filename);
+                    const modifiedContent = modifiedFilesMap.get(filename);
+                    let result = { filename, status: '', html: '' };
+
+                    if (sourceContent !== undefined && modifiedContent !== undefined) {
+                        if (sourceContent === modifiedContent) {
+                            result.status = '完全相同';
+                            result.html = '两个文件内容完全相同。';
+                        } else {
+                            result.status = '有差异';
+                            result.html = generateDiffHtml(sourceContent, modifiedContent);
+                        }
+                    } else if (sourceContent !== undefined) {
+                        result.status = '仅在源中';
+                        result.html = '<p>此文件仅存在于源文件列表中。</p>';
+                    } else {
+                        result.status = '仅在修改后';
+                        result.html = '<p>此文件仅存在于修改后文件列表中。</p>';
+                    }
+                    diffResults.push(result);
+                    displayDiffSummary(result);
+                });
+            });
+            
+            function generateDiffHtml(textA, textB) {
+                const diff = Diff.diffLines(textA, textB);
+                let html = '';
+                diff.forEach(part => {
+                    const className = part.added ? 'diff-added' : (part.removed ? 'diff-removed' : 'diff-common');
+                    const lines = part.value.replace(/\n$/, '').split('\n');
+                    lines.forEach(line => {
+                         html += `<span class="diff-line ${className}">${escapeHtml(line)}</span>`;
+                    });
+                });
+                return html;
+            }
+
+            function displayDiffSummary(result) {
+                const li = document.createElement('li');
+                li.className = 'summary-item';
+                li.dataset.filename = result.filename;
+                
+                let statusClass = '';
+                switch(result.status) {
+                    case '有差异': statusClass = 'status-diff'; break;
+                    case '完全相同': statusClass = 'status-ok'; break;
+                    case '仅在源中': statusClass = 'status-source-only'; break;
+                    case '仅在修改后': statusClass = 'status-modified-only'; break;
+                }
+                
+                li.innerHTML = `<span class="filename-text">${result.filename}</span><span class="status-badge ${statusClass}">${result.status}</span>`;
+                li.addEventListener('click', () => showDiffDetail(result.filename));
+                diffSummaryList.appendChild(li);
+            }
+
+            function showDiffDetail(filename) {
+                const result = diffResults.find(r => r.filename === filename);
+                if (!result) return;
+
+                document.querySelectorAll('#diff-summary-list .summary-item').forEach(item => {
+                    item.classList.toggle('active', item.dataset.filename === filename);
+                });
+
+                diffDetailFilename.textContent = `对比详情: ${filename}`;
+                diffDetailView.innerHTML = result.html;
+                diffRightPanel.style.display = 'block';
+            }
+        }
+    });
+    </script>
+</body>
+</html>

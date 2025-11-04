@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SRT 字幕文件校验与修正工具</title>
+    <style>
+        :root {
+            --primary-color: #007bff;
+            --secondary-color: #6c757d;
+            --success-color: #28a745;
+            --danger-color: #dc3545;
+            --warning-color: #ffc107;
+            --light-color: #f8f9fa;
+            --dark-color: #343a40;
+            --error-bg: #fbe9e7;
+            --error-text: #c62828;
+            --warning-text: #e65100;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            line-height: 1.6;
+            background-color: var(--light-color);
+            color: var(--dark-color);
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: auto;
+            background: #fff;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: var(--primary-color);
+            margin-bottom: 20px;
+        }
+
+        .main-layout {
+            display: flex;
+            gap: 25px;
+        }
+
+        .input-section, .output-section {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        h2 {
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 10px;
+            margin-top: 0;
+        }
+
+        textarea, .result-display {
+            width: 100%;
+            min-height: 400px;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-family: 'Consolas', 'Monaco', 'monospace';
+            font-size: 14px;
+            line-height: 1.5;
+            box-sizing: border-box;
+        }
+
+        textarea {
+            resize: vertical;
+        }
+
+        .result-display {
+            background-color: #fdfdfd;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            overflow-y: auto;
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        button, .file-upload-label {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 4px;
+            color: #fff;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.2s;
+            text-align: center;
+        }
+
+        #validate-btn { background-color: var(--primary-color); }
+        #validate-btn:hover { background-color: #0056b3; }
+
+        .file-upload-label { background-color: var(--secondary-color); }
+        .file-upload-label:hover { background-color: #5a6268; }
+
+        #correct-btn { background-color: var(--success-color); }
+        #correct-btn:hover { background-color: #218838; }
+
+        #copy-btn { background-color: var(--warning-color); color: var(--dark-color); }
+        #copy-btn:hover { background-color: #e0a800; }
+
+        #file-upload { display: none; }
+
+        #correction-controls {
+            display: none;
+            margin-top: 15px;
+            padding: 15px;
+            background: #e9ecef;
+            border-radius: 4px;
+        }
+        
+        #error-summary {
+            margin: 0 0 10px 0;
+            font-weight: bold;
+        }
+
+        /* Styling for validation results */
+        .srt-block {
+            padding: 5px;
+            margin-bottom: 5px;
+            border-radius: 3px;
+        }
+        .error-block {
+            background-color: var(--error-bg);
+        }
+        .error-line {
+            color: var(--error-text);
+            font-weight: bold;
+        }
+        .warning-line {
+            color: var(--warning-text);
+            font-weight: bold;
+        }
+        
+        @media (max-width: 900px) {
+            .main-layout {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>SRT 字幕文件校验与修正工具</h1>
+        <p>请在下方文本框中粘贴 SRT 内容，或上传一个 .srt 文件。点击“开始校验”后，系统将分析格式并高亮显示问题。之后您可以选择自动修正。</p>
+
+        <div class="main-layout">
+            <div class="input-section">
+                <h2>1. 输入 SRT 内容</h2>
+                <textarea id="srt-input" placeholder="在此处粘贴 SRT 字幕内容...&#10;&#10;例如：&#10;1&#10;00:00:01,234 --> 00:00:03,456&#10;这是一行示例子幕。&#10;"></textarea>
+                <div class="controls">
+                    <button id="validate-btn">开始校验</button>
+                    <label for="file-upload" class="file-upload-label">上传 .srt 文件</label>
+                    <input type="file" id="file-upload" accept=".srt">
+                </div>
+            </div>
+
+            <div class="output-section">
+                <h2>2. 校验结果</h2>
+                <div id="result-display" class="result-display"></div>
+                
+                <div id="correction-controls">
+                    <p id="error-summary"></p>
+                    <button id="correct-btn">一键自动修正</button>
+                </div>
+
+                <h2 style="margin-top: 20px;">3. 修正后的内容</h2>
+                <textarea id="corrected-output" readonly placeholder="修正后的 SRT 内容将显示在这里..."></textarea>
+                <div class="controls">
+                    <button id="copy-btn">复制结果</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const srtInput = document.getElementById('srt-input');
+            const fileUpload = document.getElementById('file-upload');
+            const validateBtn = document.getElementById('validate-btn');
+            const resultDisplay = document.getElementById('result-display');
+            const correctionControls = document.getElementById('correction-controls');
+            const errorSummary = document.getElementById('error-summary');
+            const correctBtn = document.getElementById('correct-btn');
+            const correctedOutput = document.getElementById('corrected-output');
+            const copyBtn = document.getElementById('copy-btn');
+
+            let parsedData = []; // Store parsed blocks for correction
+
+            // --- Event Listeners ---
+            validateBtn.addEventListener('click', handleValidation);
+            fileUpload.addEventListener('change', handleFileUpload);
+            correctBtn.addEventListener('click', handleCorrection);
+            copyBtn.addEventListener('click', copyToClipboard);
+
+            // --- Functions ---
+            
+            function handleFileUpload(event) {
+                const file = event.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        srtInput.value = e.target.result;
+                        handleValidation();
+                    };
+                    reader.readAsText(file, 'UTF-8');
+                }
+            }
+
+            function handleValidation() {
+                const content = srtInput.value;
+                resultDisplay.innerHTML = '';
+                correctedOutput.value = '';
+                correctionControls.style.display = 'none';
+                correctBtn.style.display = 'inline-block'; // Reset button visibility
+                parsedData = [];
+
+                if (!content.trim()) {
+                    resultDisplay.textContent = '输入内容为空。';
+                    return;
+                }
+
+                const blocks = content.trim().split(/\r?\n\s*\r?\n/);
+                
+                let expectedIndex = 1;
+                let lastEndTime = '00:00:00,000';
+                let validationResultHTML = '';
+                let errorCount = 0;
+                let warningCount = 0;
+
+                const timeRegex = /^(\d{2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,.]\d{3})$/;
+
+                blocks.forEach(blockText => {
+                    if (!blockText.trim()) return; // Skip empty blocks
+
+                    const blockData = {
+                        originalText: blockText,
+                        lines: blockText.split(/\r?\n/),
+                        issues: [],
+                        isValid: true,
+                        index: null,
+                        startTime: null,
+                        endTime: null,
+                        textLines: []
+                    };
+
+                    const lines = blockData.lines;
+                    let currentLine = 0;
+
+                    // 1. Validate Index
+                    const indexLine = lines[currentLine] || '';
+                    if (!/^\d+$/.test(indexLine.trim())) {
+                        blockData.issues.push({ line: currentLine, type: 'error', message: '序号不是一个有效的数字。' });
+                    } else {
+                        blockData.index = parseInt(indexLine.trim(), 10);
+                        if (blockData.index !== expectedIndex) {
+                            blockData.issues.push({ line: currentLine, type: 'warning', message: `序号不连续，期望是 ${expectedIndex}。` });
+                        }
+                    }
+                    currentLine++;
+
+                    // 2. Validate Timestamp
+                    const timeLine = (lines[currentLine] || '').trim();
+                    const timeMatch = timeLine.match(timeRegex);
+                    if (!timeMatch) {
+                        blockData.issues.push({ line: currentLine, type: 'error', message: '时间戳格式错误。正确格式: HH:MM:SS,ms --> HH:MM:SS,ms' });
+                    } else {
+                        blockData.startTime = timeMatch[1].replace('.', ',');
+                        blockData.endTime = timeMatch[2].replace('.', ',');
+                        
+                        if (timeLine.includes('.')) {
+                            blockData.issues.push({ line: currentLine, type: 'warning', message: '时间戳毫秒分隔符应为逗号 ","，而不是句点 "."。' });
+                        }
+
+                        if (blockData.startTime >= blockData.endTime) {
+                            blockData.issues.push({ line: currentLine, type: 'error', message: '开始时间必须早于结束时间。' });
+                        }
+                        if (blockData.startTime < lastEndTime) {
+                            blockData.issues.push({ line: currentLine, type: 'warning', message: '时间戳与上一条重叠或乱序。' });
+                        }
+                        lastEndTime = blockData.endTime;
+                    }
+                    currentLine++;
+                    
+                    // 3. Check for Subtitle Text
+                    if (currentLine >= lines.length || lines.slice(currentLine).join('').trim() === '') {
+                        blockData.issues.push({ line: currentLine, type: 'warning', message: '缺少字幕文本内容。' });
+                    } else {
+                        blockData.textLines = lines.slice(currentLine);
+                    }
+
+                    // Generate HTML for this block
+                    let blockHTML = '';
+                    const issueMap = new Map(blockData.issues.map(i => [i.line, i]));
+
+                    for (let i = 0; i < lines.length; i++) {
+                        const issue = issueMap.get(i);
+                        if (issue) {
+                            if (issue.type === 'error') blockData.isValid = false;
+                            const className = issue.type === 'error' ? 'error-line' : 'warning-line';
+                            blockHTML += `<span class="${className}" title="${issue.message}">${lines[i]}</span>\n`;
+                        } else {
+                            blockHTML += `${lines[i]}\n`;
+                        }
+                    }
+                    
+                    if (issueMap.has(lines.length)) {
+                        const issue = issueMap.get(lines.length);
+                        const className = issue.type === 'error' ? 'error-line' : 'warning-line';
+                        blockHTML += `<span class="${className}" title="${issue.message}">[缺少文本]</span>\n`;
+                    }
+
+
+                    const blockClass = blockData.isValid ? 'srt-block' : 'srt-block error-block';
+                    validationResultHTML += `<div class="${blockClass}">${blockHTML.trim()}</div>\n\n`;
+
+                    errorCount += blockData.issues.filter(i => i.type === 'error').length;
+                    warningCount += blockData.issues.filter(i => i.type === 'warning').length;
+                    expectedIndex++;
+                    parsedData.push(blockData);
+                });
+                
+                resultDisplay.innerHTML = validationResultHTML.trim();
+                
+                if (errorCount > 0 || warningCount > 0) {
+                    errorSummary.textContent = `校验完成：发现 ${errorCount} 个格式错误，${warningCount} 个格式警告。`;
+                    correctionControls.style.display = 'block';
+                } else if (content.trim()) {
+                    errorSummary.textContent = '校验通过，未发现任何格式问题！';
+                    correctionControls.style.display = 'block';
+                    correctBtn.style.display = 'none';
+                    correctedOutput.value = content;
+                }
+            }
+            
+            function handleCorrection() {
+                let correctedContent = '';
+                let correctedIndex = 1;
+
+                parsedData.forEach(blockData => {
+                    const newIndex = correctedIndex++;
+                    
+                    let newTimestamp = "00:00:00,000 --> 00:00:00,000";
+                    if (blockData.startTime && blockData.endTime) {
+                        newTimestamp = `${blockData.startTime} --> ${blockData.endTime}`;
+                    } else if (blockData.lines[1]) {
+                        newTimestamp = blockData.lines[1].trim().replace(/\./g, ','); 
+                    }
+
+                    const text = blockData.textLines.join('\n');
+                    
+                    if (text.trim() === '' && !newTimestamp.includes('-->')) {
+                        correctedIndex--;
+                        return;
+                    }
+
+                    correctedContent += `${newIndex}\n`;
+                    correctedContent += `${newTimestamp}\n`;
+                    correctedContent += `${text}\n\n`;
+                });
+                
+                correctedOutput.value = correctedContent.trim();
+            }
+
+            function copyToClipboard() {
+                if (!correctedOutput.value) return;
+
+                navigator.clipboard.writeText(correctedOutput.value).then(() => {
+                    const originalText = copyBtn.textContent;
+                    const originalColor = copyBtn.style.backgroundColor;
+                    copyBtn.textContent = '已复制!';
+                    // *** FIX: Use the actual color value from CSS ***
+                    copyBtn.style.backgroundColor = '#28a745'; 
+                    setTimeout(() => {
+                        copyBtn.textContent = originalText;
+                        copyBtn.style.backgroundColor = originalColor;
+                    }, 2000);
+                }).catch(err => {
+                    console.error('无法复制文本: ', err);
+                    alert('复制失败，请手动复制。');
+                });
+            }
+        });
+    </script>
+</body>
+</html>
